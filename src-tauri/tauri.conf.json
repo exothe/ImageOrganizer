@@ -17,7 +17,7 @@
     },
     "productName": "image-organizer",
     "mainBinaryName": "image-organizer",
-    "version": "0.0.2",
+    "version": "0.0.3",
     "identifier": "com.image-organizer",
     "plugins": {
         "cli": {
