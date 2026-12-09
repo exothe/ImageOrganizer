@@ -12,3 +12,12 @@ export function getFileExtension(path: string): string | undefined {
         }
     }
 }
+
+export const IMAGE_EXTENSIONS = ['svg', 'png', 'jpeg', 'jpg', 'webp', 'gif', 'jxl'];
+// only containers/codecs the system webview plays natively (H.264/HEVC in MP4/MOV)
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v'];
+
+export function isVideo(path: string): boolean {
+    const extension = getFileExtension(path)?.toLowerCase();
+    return extension !== undefined && VIDEO_EXTENSIONS.includes(extension);
+}

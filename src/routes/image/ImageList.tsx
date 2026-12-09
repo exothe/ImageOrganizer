@@ -1,7 +1,14 @@
 import { Dialog } from '@radix-ui/themes';
 import { FileList } from '../../components/file-list/FileList';
 import { SaveImageDialog } from '../../components/file-list/SaveImageDialog';
-import { ArrowBigLeft, ArrowBigRight, ArrowDownToLine, ArrowUpFromLine, EllipsisVertical, Settings } from 'lucide-react';
+import {
+    ArrowBigLeft,
+    ArrowBigRight,
+    ArrowDownToLine,
+    ArrowUpFromLine,
+    EllipsisVertical,
+    Settings,
+} from 'lucide-react';
 import { SettingsDialog } from '../../components/settings/SettingsDialog';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import { Combobox } from '../../components/combobox/Combobox';
@@ -86,22 +93,22 @@ export function ImageList() {
                             </Popover>
                         </ButtonGroup>
                     </div>
-                    <div>{unreviewedFiles.length} Bilder</div>
+                    <div>{unreviewedFiles.length} Medien</div>
                     <Button onClick={importImages}>
-                        Bilder importieren <ArrowDownToLine />
+                        Medien importieren <ArrowDownToLine />
                     </Button>
                     <div />
-                    <Button title="Alle Bilder akzeptieren" onClick={acceptAllFiles}>
+                    <Button title="Alle Medien akzeptieren" onClick={acceptAllFiles}>
                         <ArrowBigRight />
                     </Button>
                 </div>
                 <div className="flex justify-between w-full items-center">
-                    <Button title="Alle Bilder zurücknehmen" onClick={unacceptFiles}>
+                    <Button title="Alle Medien zurücknehmen" onClick={unacceptFiles}>
                         <ArrowBigLeft />
                     </Button>
-                    <div>{filteredAcceptedFiles.length} Bilder</div>
+                    <div>{filteredAcceptedFiles.length} Medien</div>
                     <Button onClick={saveImages}>
-                        Bilder speichern <ArrowUpFromLine />
+                        Medien speichern <ArrowUpFromLine />
                     </Button>
                     <div />
                     {fileTags.length > 0 ? (

@@ -38,6 +38,22 @@ fn get_creation_date_from_exif(path: &Path) -> io::Result<chrono::NaiveDateTime>
     });
 }
 
+/// Recording date of MP4/MOV files from the container metadata (e.g. `com.apple.quicktime.creationdate`
+/// or the `mvhd` box). Dates with a real offset keep their wall-clock time at the recording location;
+/// UTC dates (plain `mvhd`) are converted to the local timezone.
+fn get_creation_date_from_video(path: &Path) -> io::Result<chrono::NaiveDateTime> {
+    let info = nom_exif::read_track(path)
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Failed to read video metadata: {e}")))?;
+    match info.get(nom_exif::TrackInfoTag::CreateDate) {
+        Some(nom_exif::EntryValue::DateTime(date_time)) if date_time.offset().local_minus_utc() == 0 => {
+            Ok(date_time.with_timezone(&chrono::Local).naive_local())
+        }
+        Some(nom_exif::EntryValue::DateTime(date_time)) => Ok(date_time.naive_local()),
+        Some(nom_exif::EntryValue::NaiveDateTime(date_time)) => Ok(*date_time),
+        _ => Err(io::Error::new(io::ErrorKind::Other, "No video creation date found")),
+    }
+}
+
 fn get_german_month_name(month: u32) -> String {
     match month {
         1 => "Januar".to_owned(),
@@ -75,7 +91,8 @@ pub fn sort_files(
     match sort_variant {
         SortVariant::CreationDate(params) => {
             for path in file_paths {
-                let date_time = get_creation_date_from_exif(path);
+                let date_time =
+                    get_creation_date_from_exif(path).or_else(|_| get_creation_date_from_video(path));
 
                 let date_time = if let Ok(date_time) = date_time {
                     date_time
@@ -165,6 +182,18 @@ mod tests {
             creation_date.date(),
             create_naive_date_time(2024, 12, 22).date()
         );
+    }
+
+    #[test]
+    fn test_get_creation_date_from_video() {
+        let creation_date =
+            get_creation_date_from_video(&Path::new("./test/video-created-2022-07.mp4")).unwrap();
+        assert_eq!(
+            creation_date.date(),
+            create_naive_date_time(2022, 07, 15).date()
+        );
+
+        assert!(get_creation_date_from_video(&Path::new("./test/file1.txt")).is_err());
     }
 
     #[test]

@@ -5,7 +5,7 @@ import React from 'react';
 import { Outlet, useLocation, useOutletContext } from 'react-router-dom';
 import { useKeyPressEvent } from 'react-use';
 import { api } from '../../api';
-import { getFileExtension } from '../../common/functions';
+import { getFileExtension, IMAGE_EXTENSIONS, isVideo, VIDEO_EXTENSIONS } from '../../common/functions';
 import { useFileListFocusContext } from '../../components/file-list/fileListFocusContext';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import { SaveImageResult } from '../../model/model';
@@ -114,8 +114,8 @@ export function ImageRoute() {
             directory: false,
             filters: [
                 {
-                    extensions: ['svg', 'png', 'jpeg', 'jpg', 'webp', 'gif', 'jxl'],
-                    name: 'image-filter',
+                    extensions: [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS],
+                    name: 'Medien',
                 },
             ],
         });
@@ -376,6 +376,8 @@ export function ImageRoute() {
         const file = filesForId(fileListId)[selectedIndex];
         if (!file) return;
         e.preventDefault();
+        // marking only feeds the image comparison / face merge, which doesn't handle videos
+        if (isVideo(file.path)) return;
         toggleMarked(file.path);
     });
 

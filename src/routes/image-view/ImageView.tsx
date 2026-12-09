@@ -1,8 +1,7 @@
 import { Button } from '@radix-ui/themes';
 import { useFileListFocusContext } from '../../components/file-list/fileListFocusContext';
 import { Columns2, X } from 'lucide-react';
-import { getBasename } from '../../common/functions';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { getBasename, isVideo } from '../../common/functions';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import { Switch } from '../../components/switch/Switch';
 import { ZoomableImage } from '../../components/zoomable-image/ZoomableImage';
@@ -11,6 +10,8 @@ import { useNavigate } from 'react-router-dom';
 import React from 'react';
 import { useImageRoute } from '../image/ImageRoute';
 import { ImageContextMenu } from '../../components/image-context-menu/ImageContextMenu';
+import { MediaPreview } from '../../components/media/MediaPreview';
+import { VideoPlayer } from '../../components/media/VideoPlayer';
 
 const PREVIEW_HEIGHT = 96;
 const PREVIEW_GAP = 8;
@@ -58,11 +59,7 @@ function PreviewStrip() {
                         )}
                         style={{ height: PREVIEW_HEIGHT }}
                     >
-                        <img
-                            src={convertFileSrc(file.path)}
-                            draggable={false}
-                            style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-                        />
+                        <MediaPreview path={file.path} />
                     </button>
                 </ImageContextMenu>
             ))}
@@ -106,7 +103,7 @@ export function ImageView() {
     }, [fileListId]);
 
     if (files.current === null) {
-        return <div>Es gibt kein Bild mehr, was angezeigt werden könnte.</div>;
+        return <div>Es gibt kein Medium mehr, was angezeigt werden könnte.</div>;
     }
 
     return (
@@ -142,7 +139,11 @@ export function ImageView() {
                 {settings.showNeighbooringPictures && <PreviewStrip />}
                 <ImageContextMenu path={files.current.path}>
                     <div className="relative flex-1 h-full flex">
-                        <ZoomableImage path={files.current.path} />
+                        {isVideo(files.current.path) ? (
+                            <VideoPlayer key={files.current.path} path={files.current.path} />
+                        ) : (
+                            <ZoomableImage path={files.current.path} />
+                        )}
                         {swipeGhost && (
                             <div
                                 key={swipeGhost.path}
@@ -154,11 +155,7 @@ export function ImageView() {
                                 )}
                                 onAnimationEnd={() => setSwipeGhost(null)}
                             >
-                                <img
-                                    src={convertFileSrc(swipeGhost.path)}
-                                    draggable={false}
-                                    style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-                                />
+                                <MediaPreview path={swipeGhost.path} />
                             </div>
                         )}
                     </div>
