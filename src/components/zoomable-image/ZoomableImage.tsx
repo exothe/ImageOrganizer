@@ -1,9 +1,15 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 import React from 'react';
 import { cn } from '../utils';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 10;
+
+// own compositing layer — without it WKWebView repaints on every pan step and leaves stale-pixel artifacts behind
+// the image. Only on macOS: in WebView2 (Windows) the layer is rasterized in GPU tiles whose edges leave thin white
+// stripes across the image at fractional display scaling (125%, 150%).
+const LAYER_HINT: React.CSSProperties = platform() === 'macos' ? { willChange: 'transform' } : {};
 
 export interface ZoomTransform {
     scale: number;
@@ -179,9 +185,7 @@ export function ZoomableImage({
                     objectFit: 'contain',
                     transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
                     transformOrigin: 'center',
-                    // own compositing layer — without it WKWebView repaints on every pan step and
-                    // leaves stale-pixel artifacts behind the image
-                    willChange: 'transform',
+                    ...LAYER_HINT,
                 }}
             />
             {overlay !== undefined && imgBox !== null && (
@@ -195,7 +199,7 @@ export function ZoomableImage({
                         height: imgBox.height,
                         transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
                         transformOrigin: 'center',
-                        willChange: 'transform',
+                        ...LAYER_HINT,
                         pointerEvents: 'none',
                     }}
                 >
