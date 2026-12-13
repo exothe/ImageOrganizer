@@ -6,10 +6,16 @@ import { cn } from '../utils';
 const MIN_SCALE = 1;
 const MAX_SCALE = 10;
 
+const IS_MACOS = platform() === 'macos';
+
 // own compositing layer — without it WKWebView repaints on every pan step and leaves stale-pixel artifacts behind
 // the image. Only on macOS: in WebView2 (Windows) the layer is rasterized in GPU tiles whose edges leave thin white
 // stripes across the image at fractional display scaling (125%, 150%).
-const LAYER_HINT: React.CSSProperties = platform() === 'macos' ? { willChange: 'transform' } : {};
+const LAYER_HINT: React.CSSProperties = IS_MACOS ? { willChange: 'transform' } : {};
+
+// WebView2 shows the same tile seams on a CSS-scaled img, so outside macOS a zoomed image is drawn into a
+// viewport-sized canvas instead (a single texture, no tiles). The img stays in layout, invisible, for measurements.
+const USE_CANVAS_ZOOM = !IS_MACOS;
 
 export interface ZoomTransform {
     scale: number;
@@ -36,6 +42,7 @@ export function ZoomableImage({
 }: ZoomableImageProps) {
     const containerRef = React.useRef<HTMLDivElement>(null);
     const imgRef = React.useRef<HTMLImageElement>(null);
+    const canvasRef = React.useRef<HTMLCanvasElement>(null);
     // layout box of the img element (the painted image, since max-width/max-height keep its ratio),
     // measured relative to the container so the overlay can mirror it exactly
     const [imgBox, setImgBox] = React.useState<{ left: number; top: number; width: number; height: number } | null>(
@@ -133,6 +140,58 @@ export function ZoomableImage({
         };
     }, [zoomTo]);
 
+    const canvasZoom = USE_CANVAS_ZOOM && transform.scale > 1;
+
+    const drawCanvas = React.useCallback(() => {
+        const container = containerRef.current;
+        const canvas = canvasRef.current;
+        const img = imgRef.current;
+        if (!container || !canvas || !img || !img.complete || img.naturalWidth === 0) {
+            return;
+        }
+        const { scale, x, y } = transformRef.current;
+        const dpr = window.devicePixelRatio || 1;
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        const pixelWidth = Math.round(width * dpr);
+        const pixelHeight = Math.round(height * dpr);
+        if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+            canvas.width = pixelWidth;
+            canvas.height = pixelHeight;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        // same geometry as the css transform: scale around the img center, then translate
+        const drawWidth = img.offsetWidth * scale;
+        const drawHeight = img.offsetHeight * scale;
+        const centerX = img.offsetLeft + img.offsetWidth / 2 + x;
+        const centerY = img.offsetTop + img.offsetHeight / 2 + y;
+        ctx.drawImage(img, centerX - drawWidth / 2, centerY - drawHeight / 2, drawWidth, drawHeight);
+    }, []);
+
+    React.useLayoutEffect(() => {
+        if (canvasZoom) {
+            drawCanvas();
+        }
+    }, [canvasZoom, transform, path, drawCanvas]);
+
+    React.useEffect(() => {
+        const container = containerRef.current;
+        if (!canvasZoom || !container) {
+            return;
+        }
+        const observer = new ResizeObserver(drawCanvas);
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [canvasZoom, drawCanvas]);
+
     const onPointerDown = (event: React.PointerEvent) => {
         if (transformRef.current.scale === 1) {
             return;
@@ -179,7 +238,9 @@ export function ZoomableImage({
                 ref={imgRef}
                 src={convertFileSrc(path)}
                 draggable={false}
+                onLoad={canvasZoom ? drawCanvas : undefined}
                 style={{
+                    visibility: canvasZoom ? 'hidden' : undefined,
                     maxHeight: '100%',
                     maxWidth: '100%',
                     objectFit: 'contain',
@@ -188,6 +249,7 @@ export function ZoomableImage({
                     ...LAYER_HINT,
                 }}
             />
+            {canvasZoom && <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />}
             {overlay !== undefined && imgBox !== null && (
                 // mirrors the img box and transform, so overlay children position in % of the image
                 <div
