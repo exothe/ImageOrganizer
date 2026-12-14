@@ -25,6 +25,22 @@ export interface ZoomTransform {
 
 export const initialTransform: ZoomTransform = { scale: 1, x: 0, y: 0 };
 
+// per-image shift in unzoomed layout pixels, applied on top of the shared transform. Stored unzoomed so an
+// alignment made at one zoom level stays aligned at every other (it is multiplied with the current scale).
+export interface ImageOffset {
+    x: number;
+    y: number;
+}
+
+export const noOffset: ImageOffset = { x: 0, y: 0 };
+
+// pointer travel below this counts as a click, not a drag (right click without drag still opens the context menu)
+const DRAG_THRESHOLD = 3;
+
+type DragState =
+    | { mode: 'pan'; pointerX: number; pointerY: number; x: number; y: number }
+    | { mode: 'offset'; pointerX: number; pointerY: number; x: number; y: number; moved: boolean };
+
 interface ZoomableImageProps {
     path: string;
     // controlled mode: several images share one transform (e.g. comparison view)
@@ -32,6 +48,9 @@ interface ZoomableImageProps {
     onTransformChange?: React.Dispatch<React.SetStateAction<ZoomTransform>>;
     // rendered on top of the image, in image space: children positioned in % follow zoom/pan
     overlay?: React.ReactNode;
+    // enables right-drag to shift only this image (e.g. to line up faces across compared photos)
+    offset?: ImageOffset;
+    onOffsetChange?: (offset: ImageOffset) => void;
 }
 
 export function ZoomableImage({
@@ -39,6 +58,8 @@ export function ZoomableImage({
     transform: controlledTransform,
     onTransformChange,
     overlay,
+    offset = noOffset,
+    onOffsetChange,
 }: ZoomableImageProps) {
     const containerRef = React.useRef<HTMLDivElement>(null);
     const imgRef = React.useRef<HTMLImageElement>(null);
@@ -54,8 +75,13 @@ export function ZoomableImage({
     const setTransform = controlled ? onTransformChange : setInternalTransform;
     const transformRef = React.useRef(transform);
     transformRef.current = transform;
+    const offsetRef = React.useRef(offset);
+    offsetRef.current = offset;
     const gestureStartScale = React.useRef(1);
-    const dragStart = React.useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
+    const dragStart = React.useRef<DragState | null>(null);
+    // set while re-dispatching a deferred context menu event, so our own contextmenu handler lets it through
+    const allowContextMenu = React.useRef(false);
+    const offsetEnabled = onOffsetChange !== undefined;
 
     React.useEffect(() => {
         if (!controlled) {
@@ -149,7 +175,9 @@ export function ZoomableImage({
         if (!container || !canvas || !img || !img.complete || img.naturalWidth === 0) {
             return;
         }
-        const { scale, x, y } = transformRef.current;
+        const { scale } = transformRef.current;
+        const x = transformRef.current.x + offsetRef.current.x * scale;
+        const y = transformRef.current.y + offsetRef.current.y * scale;
         const dpr = window.devicePixelRatio || 1;
         const width = container.clientWidth;
         const height = container.clientHeight;
@@ -180,7 +208,7 @@ export function ZoomableImage({
         if (canvasZoom) {
             drawCanvas();
         }
-    }, [canvasZoom, transform, path, drawCanvas]);
+    }, [canvasZoom, transform, offset, path, drawCanvas]);
 
     React.useEffect(() => {
         const container = containerRef.current;
@@ -193,11 +221,29 @@ export function ZoomableImage({
     }, [canvasZoom, drawCanvas]);
 
     const onPointerDown = (event: React.PointerEvent) => {
-        if (transformRef.current.scale === 1) {
+        // ctrl+click is the macOS secondary click
+        const secondary = event.button === 2 || (IS_MACOS && event.button === 0 && event.ctrlKey);
+        if (secondary) {
+            if (!offsetEnabled) {
+                return;
+            }
+            event.currentTarget.setPointerCapture(event.pointerId);
+            dragStart.current = {
+                mode: 'offset',
+                pointerX: event.clientX,
+                pointerY: event.clientY,
+                x: offsetRef.current.x,
+                y: offsetRef.current.y,
+                moved: false,
+            };
+            return;
+        }
+        if (event.button !== 0 || transformRef.current.scale === 1) {
             return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
         dragStart.current = {
+            mode: 'pan',
             pointerX: event.clientX,
             pointerY: event.clientY,
             x: transformRef.current.x,
@@ -210,16 +256,55 @@ export function ZoomableImage({
         if (!start) {
             return;
         }
-        setTransform((prev) => ({
-            ...prev,
-            x: start.x + event.clientX - start.pointerX,
-            y: start.y + event.clientY - start.pointerY,
-        }));
+        const dx = event.clientX - start.pointerX;
+        const dy = event.clientY - start.pointerY;
+        if (start.mode === 'pan') {
+            setTransform((prev) => ({ ...prev, x: start.x + dx, y: start.y + dy }));
+            return;
+        }
+        if (!start.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+            return;
+        }
+        start.moved = true;
+        const scale = transformRef.current.scale;
+        onOffsetChange?.({ x: start.x + dx / scale, y: start.y + dy / scale });
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (event: React.PointerEvent) => {
+        const start = dragStart.current;
         dragStart.current = null;
+        if (start?.mode === 'offset' && !start.moved && event.type === 'pointerup') {
+            // plain right click: open the context menu we held back on pointerdown
+            allowContextMenu.current = true;
+            try {
+                event.currentTarget.dispatchEvent(
+                    new MouseEvent('contextmenu', {
+                        bubbles: true,
+                        cancelable: true,
+                        button: 2,
+                        clientX: event.clientX,
+                        clientY: event.clientY,
+                    }),
+                );
+            } finally {
+                allowContextMenu.current = false;
+            }
+        }
     };
+
+    // with offset dragging, a right press may become a drag: the native contextmenu event (fired on press on macOS,
+    // on release on Windows) is always swallowed and re-dispatched on release if the pointer did not move
+    const onContextMenu = (event: React.MouseEvent) => {
+        if (!offsetEnabled || allowContextMenu.current) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+    };
+
+    const translateX = transform.x + offset.x * transform.scale;
+    const translateY = transform.y + offset.y * transform.scale;
+    const cssTransform = `translate(${translateX}px, ${translateY}px) scale(${transform.scale})`;
 
     return (
         <div
@@ -232,6 +317,7 @@ export function ZoomableImage({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
+            onContextMenu={onContextMenu}
             onDoubleClick={() => setTransform(initialTransform)}
         >
             <img
@@ -244,7 +330,7 @@ export function ZoomableImage({
                     maxHeight: '100%',
                     maxWidth: '100%',
                     objectFit: 'contain',
-                    transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
+                    transform: cssTransform,
                     transformOrigin: 'center',
                     ...LAYER_HINT,
                 }}
@@ -259,7 +345,7 @@ export function ZoomableImage({
                         top: imgBox.top,
                         width: imgBox.width,
                         height: imgBox.height,
-                        transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
+                        transform: cssTransform,
                         transformOrigin: 'center',
                         ...LAYER_HINT,
                         pointerEvents: 'none',

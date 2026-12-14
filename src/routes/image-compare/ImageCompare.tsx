@@ -1,11 +1,17 @@
 import { Button, Spinner } from '@radix-ui/themes';
-import { ArrowLeft, ArrowRight, Layers, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers, Move, Users, X } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { getBasename } from '../../common/functions';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
-import { initialTransform, ZoomableImage, ZoomTransform } from '../../components/zoomable-image/ZoomableImage';
+import {
+    ImageOffset,
+    initialTransform,
+    noOffset,
+    ZoomableImage,
+    ZoomTransform,
+} from '../../components/zoomable-image/ZoomableImage';
 import { DetectFacesResult, FaceMergeError } from '../../model/model';
 import { useImageRoute } from '../image/ImageRoute';
 import { FaceBoxOverlay } from './FaceBoxOverlay';
@@ -32,6 +38,8 @@ export function ImageCompare() {
     const navigate = useNavigate();
     // one transform for all images: zooming/panning one zooms/pans them all
     const [transform, setTransform] = React.useState<ZoomTransform>(initialTransform);
+    // per-image shift on top of the shared transform (right-drag), to line up subjects that sit at different spots
+    const [offsets, setOffsets] = React.useState<Record<string, ImageOffset>>({});
     const [merge, setMerge] = React.useState<MergeState>({ phase: 'off' });
 
     React.useEffect(() => {
@@ -46,6 +54,10 @@ export function ImageCompare() {
 
     const columns = Math.ceil(Math.sqrt(markedFiles.length));
     const mergeMode = merge.phase === 'selecting' || merge.phase === 'merging';
+    const hasOffsets = markedFiles.some(({ file }) => {
+        const offset = offsets[file.path];
+        return offset !== undefined && (offset.x !== 0 || offset.y !== 0);
+    });
 
     async function startDetection() {
         setMerge({ phase: 'detecting' });
@@ -111,9 +123,21 @@ export function ImageCompare() {
                     <span></span>
                 )}
                 <h1 className="text-xl">Bildvergleich ({markedFiles.length})</h1>
-                <Button variant="ghost" onClick={() => navigate('/image/view')}>
-                    <X />
-                </Button>
+                <div className="flex items-center gap-2">
+                    {hasOffsets && (
+                        <Button
+                            variant="outline"
+                            title="Mit Rechtsklick verschobene Bilder wieder ausrichten"
+                            onClick={() => setOffsets({})}
+                        >
+                            <Move size={16} />
+                            Versatz zurücksetzen
+                        </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => navigate('/image/view')}>
+                        <X />
+                    </Button>
+                </div>
             </div>
             <div
                 className="flex-1 min-h-0 grid gap-2 auto-rows-fr"
@@ -130,6 +154,10 @@ export function ImageCompare() {
                                         path={file.path}
                                         transform={transform}
                                         onTransformChange={setTransform}
+                                        offset={offsets[file.path] ?? noOffset}
+                                        onOffsetChange={(offset) =>
+                                            setOffsets((prev) => ({ ...prev, [file.path]: offset }))
+                                        }
                                         overlay={
                                             mergeMode && photo ? (
                                                 <FaceBoxOverlay
