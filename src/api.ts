@@ -1,4 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
+import { getFileExtension } from './common/functions';
 import { File } from './routes/main-screen/organizerContext';
 import { SaveAction, SortVariant } from './components/settings/SettingsContext';
 import { DetectFacesResult, MergeFacesResult, RemoveFileResult, SaveImageResult } from './model/model';
@@ -52,3 +54,15 @@ export const api = {
         return await invoke('merge_faces_ora', { sessionId, selections });
     },
 };
+
+// WKWebView (macOS) displays JPEG XL natively, WebView2 (Windows) and WebKitGTK (Linux) don't. There, .jxl files are
+// decoded by the backend (jxl-rs) and served as PNG through the `jxl` protocol.
+const DECODE_JXL_IN_BACKEND = platform() !== 'macos';
+
+/** URL for showing a local image file in an `<img>`. */
+export function imageSrc(path: string): string {
+    if (DECODE_JXL_IN_BACKEND && getFileExtension(path)?.toLowerCase() === 'jxl') {
+        return convertFileSrc(path, 'jxl');
+    }
+    return convertFileSrc(path);
+}

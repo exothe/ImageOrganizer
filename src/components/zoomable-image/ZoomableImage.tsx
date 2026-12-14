@@ -1,4 +1,4 @@
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { imageSrc } from '../../api';
 import { platform } from '@tauri-apps/plugin-os';
 import React from 'react';
 import { cn } from '../utils';
@@ -236,7 +236,7 @@ export function ZoomableImage({
         >
             <img
                 ref={imgRef}
-                src={convertFileSrc(path)}
+                src={imageSrc(path)}
                 draggable={false}
                 onLoad={canvasZoom ? drawCanvas : undefined}
                 style={{

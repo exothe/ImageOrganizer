@@ -2,7 +2,7 @@ import { Button } from '@radix-ui/themes';
 import { useFileListFocusContext } from '../../components/file-list/fileListFocusContext';
 import { Columns2, X } from 'lucide-react';
 import { getBasename } from '../../common/functions';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { imageSrc } from '../../api';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import { Switch } from '../../components/switch/Switch';
 import { ZoomableImage } from '../../components/zoomable-image/ZoomableImage';
@@ -59,7 +59,7 @@ function PreviewStrip() {
                         style={{ height: PREVIEW_HEIGHT }}
                     >
                         <img
-                            src={convertFileSrc(file.path)}
+                            src={imageSrc(file.path)}
                             draggable={false}
                             style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
                         />
@@ -155,7 +155,7 @@ export function ImageView() {
                                 onAnimationEnd={() => setSwipeGhost(null)}
                             >
                                 <img
-                                    src={convertFileSrc(swipeGhost.path)}
+                                    src={imageSrc(swipeGhost.path)}
                                     draggable={false}
                                     style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
                                 />
