@@ -319,6 +319,10 @@ export function ImageRoute() {
         const index = unreviewedFiles.findIndex((file) => file.path === path);
         if (index === -1) return;
         acceptFile(index, tag);
+        // keep the same image selected, or the next one if it was accepted itself
+        if (fileListId === 'unreviewedFiles' && selectedIndex !== null && index < selectedIndex) {
+            setFocus(fileListId, selectedIndex - 1);
+        }
         setMarkedPaths((prev) => prev.filter((p) => p !== path));
     }
 
@@ -337,7 +341,14 @@ export function ImageRoute() {
     // A freshly merged photo joins the unreviewed list (first position, so it leads the compare
     // grid) and is marked in the same render batch — the stale-mark cleanup sees both updates.
     function addMergedFile(path: string) {
-        setUnreviewedFiles((prev) => (prev.some((f) => f.path === path) ? prev : [{ path }, ...prev]));
+        const latest = latestRef.current;
+        if (!latest.unreviewedFiles.some((file) => file.path === path)) {
+            setUnreviewedFiles((prev) => [{ path }, ...prev]);
+            // keep the same image selected
+            if (latest.fileListId === 'unreviewedFiles' && latest.selectedIndex !== null) {
+                setFocus(latest.fileListId, latest.selectedIndex + 1);
+            }
+        }
         setMarkedPaths((prev) => (prev.includes(path) ? prev : [...prev, path]));
     }
 
