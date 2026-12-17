@@ -254,8 +254,10 @@ export function ImageCompare() {
                 {visibleFiles.map(({ file, list }) => {
                     const photo = mergeMode ? merge.result.photos.find((p) => p.path === file.path) : undefined;
                     return (
-                        <div key={file.path} className="flex flex-col min-h-0 gap-1 border rounded-lg p-2">
-                            <span className="text-sm text-center truncate">{getBasename(file.path)}</span>
+                        <div
+                            key={file.path}
+                            className="group relative flex flex-col min-h-0 border rounded-lg overflow-hidden"
+                        >
                             <ImageContextMenu path={file.path}>
                                 <div className="flex-1 min-h-0 flex">
                                     <ZoomableImage
@@ -282,31 +284,38 @@ export function ImageCompare() {
                             </ImageContextMenu>
                             {/* deciding a photo would drop it from the grid and invalidate the merge session */}
                             {!mergeMode && (
-                                <div className="flex justify-center gap-2">
-                                    <Button
-                                        variant="outline"
-                                        color="red"
-                                        title={list === 'unreviewed' ? 'Bild ablehnen' : 'Bild zurück zu unbewertet'}
-                                        disabled={leaving}
-                                        onClick={() => setRejectedPaths((prev) => [...prev, file.path])}
-                                    >
-                                        <ArrowLeft size={16} />
-                                        {list === 'unreviewed' ? 'Ablehnen' : 'Zurücknehmen'}
-                                    </Button>
-                                    {list === 'unreviewed' && (
-                                        <ButtonGroup>
-                                            <Button
-                                                variant="outline"
-                                                color="green"
-                                                title="Bild akzeptieren"
-                                                onClick={() => acceptMarkedFile(file.path)}
-                                            >
-                                                Akzeptieren
-                                                <ArrowRight size={16} />
-                                            </Button>
-                                            <AcceptWithTagButton onTag={(tag) => acceptMarkedFile(file.path, tag)} />
-                                        </ButtonGroup>
-                                    )}
+                                // also visible on keyboard focus and while the tag popover is open
+                                <div className="absolute inset-x-0 bottom-2 flex justify-center pointer-events-none opacity-0 transition-opacity group-hover:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
+                                    <div className="flex flex-wrap justify-center gap-2 p-1 rounded-md bg-popover shadow-md pointer-events-auto">
+                                        <Button
+                                            variant="outline"
+                                            color="red"
+                                            title={
+                                                list === 'unreviewed' ? 'Bild ablehnen' : 'Bild zurück zu unbewertet'
+                                            }
+                                            disabled={leaving}
+                                            onClick={() => setRejectedPaths((prev) => [...prev, file.path])}
+                                        >
+                                            <ArrowLeft size={16} />
+                                            {list === 'unreviewed' ? 'Ablehnen' : 'Zurücknehmen'}
+                                        </Button>
+                                        {list === 'unreviewed' && (
+                                            <ButtonGroup>
+                                                <Button
+                                                    variant="outline"
+                                                    color="green"
+                                                    title="Bild akzeptieren"
+                                                    onClick={() => acceptMarkedFile(file.path)}
+                                                >
+                                                    Akzeptieren
+                                                    <ArrowRight size={16} />
+                                                </Button>
+                                                <AcceptWithTagButton
+                                                    onTag={(tag) => acceptMarkedFile(file.path, tag)}
+                                                />
+                                            </ButtonGroup>
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>
