@@ -5,7 +5,12 @@ import { useSettingsContext } from '../settings/SettingsContext';
 
 // Right-click menu for any displayed image: open the file in an external program
 // (configured in the settings, e.g. GIMP) or in the system default viewer.
-export function ImageContextMenu({ path, children }: React.PropsWithChildren<{ path: string }>) {
+// `extraItems` are view-specific menu items, shown below the default ones.
+export function ImageContextMenu({
+    path,
+    extraItems,
+    children,
+}: React.PropsWithChildren<{ path: string; extraItems?: React.ReactNode }>) {
     const { settings } = useSettingsContext();
     const editor = settings.externalImageEditor.trim();
 
@@ -25,6 +30,12 @@ export function ImageContextMenu({ path, children }: React.PropsWithChildren<{ p
                     <ContextMenu.Item onSelect={() => open(editor)}>Mit {editor} öffnen</ContextMenu.Item>
                 )}
                 <ContextMenu.Item onSelect={() => open()}>Im Standardprogramm öffnen</ContextMenu.Item>
+                {extraItems && (
+                    <>
+                        <ContextMenu.Separator />
+                        {extraItems}
+                    </>
+                )}
             </ContextMenu.Content>
         </ContextMenu.Root>
     );

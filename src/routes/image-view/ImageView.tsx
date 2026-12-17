@@ -1,4 +1,4 @@
-import { Button } from '@radix-ui/themes';
+import { Button, ContextMenu, Dialog } from '@radix-ui/themes';
 import { useFileListFocusContext } from '../../components/file-list/fileListFocusContext';
 import { Columns2, X } from 'lucide-react';
 import { getBasename } from '../../common/functions';
@@ -17,7 +17,10 @@ const PREVIEW_GAP = 8;
 
 function PreviewStrip() {
     const { fileListId, selectedIndex } = useFileListFocusContext();
-    const { unreviewedFiles, filteredAcceptedFiles, select, markedPaths } = useImageRoute();
+    const { unreviewedFiles, filteredAcceptedFiles, select, markedPaths, moveFilesLeft } = useImageRoute();
+    const { settings } = useSettingsContext();
+    const [pathsToDelete, setPathsToDelete] = React.useState<string[]>([]);
+    const [deleteConfirmationOpen, setDeleteConfirmationOpen] = React.useState(false);
     const containerRef = React.useRef<HTMLDivElement>(null);
     const [visibleCount, setVisibleCount] = React.useState(0);
 
@@ -34,7 +37,26 @@ function PreviewStrip() {
         return () => observer.disconnect();
     }, []);
 
-    const list = fileListId === 'unreviewedFiles' ? unreviewedFiles : filteredAcceptedFiles;
+    const isUnreviewed = fileListId === 'unreviewedFiles';
+    const list = isUnreviewed ? unreviewedFiles : filteredAcceptedFiles;
+    const deletesFiles = isUnreviewed && settings.deleteRemovedUnreviewedFiles;
+
+    function moveLeftUpTo(index: number) {
+        if (fileListId === null) return;
+        const paths = list.slice(0, index + 1).map((file) => file.path);
+        if (deletesFiles) {
+            setPathsToDelete(paths);
+            setDeleteConfirmationOpen(true);
+        } else {
+            moveFilesLeft(fileListId, paths);
+        }
+    }
+
+    function moveLeftLabel(index: number) {
+        const subject = index === 0 ? 'Dieses Bild' : `Dieses und alle Bilder darüber (${index + 1})`;
+        if (deletesFiles) return `${subject} löschen …`;
+        return isUnreviewed ? `${subject} aus der Liste entfernen` : `${subject} zurücknehmen`;
+    }
 
     let previews: { file: { path: string }; index: number }[] = [];
     if (selectedIndex !== null && visibleCount > 0) {
@@ -48,7 +70,15 @@ function PreviewStrip() {
     return (
         <div ref={containerRef} className="h-full w-[12vw] flex flex-col items-center justify-center gap-2">
             {previews.map(({ file, index }) => (
-                <ImageContextMenu key={file.path} path={file.path}>
+                <ImageContextMenu
+                    key={file.path}
+                    path={file.path}
+                    extraItems={
+                        <ContextMenu.Item color={deletesFiles ? 'red' : undefined} onSelect={() => moveLeftUpTo(index)}>
+                            {moveLeftLabel(index)}
+                        </ContextMenu.Item>
+                    }
+                >
                     <button
                         onClick={() => select(fileListId, index)}
                         className={cn(
@@ -66,6 +96,29 @@ function PreviewStrip() {
                     </button>
                 </ImageContextMenu>
             ))}
+            <Dialog.Root open={deleteConfirmationOpen} onOpenChange={setDeleteConfirmationOpen}>
+                {/* keep the global shortcuts (arrow keys, tags) from changing the lists behind the dialog */}
+                <Dialog.Content onKeyDown={(event) => event.stopPropagation()}>
+                    <Dialog.Title>
+                        {pathsToDelete.length === 1 ? '1 Bild löschen?' : `${pathsToDelete.length} Bilder löschen?`}
+                    </Dialog.Title>
+                    <Dialog.Description>
+                        Die Dateien werden in den Papierkorb verschoben und anschließend aus der Liste entfernt.
+                    </Dialog.Description>
+                    <div className="w-full flex gap-2 justify-end pt-4">
+                        <Dialog.Close>
+                            <Button variant="outline" color="gray">
+                                Abbrechen
+                            </Button>
+                        </Dialog.Close>
+                        <Dialog.Close>
+                            <Button color="red" onClick={() => moveFilesLeft('unreviewedFiles', pathsToDelete)}>
+                                Löschen
+                            </Button>
+                        </Dialog.Close>
+                    </div>
+                </Dialog.Content>
+            </Dialog.Root>
         </div>
     );
 }

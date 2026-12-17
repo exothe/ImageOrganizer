@@ -30,6 +30,7 @@ export interface ImageRouteContextValue {
     unacceptFiles: () => void;
     clearUnreviewedImages: () => void;
     saveDeleteUnreviewedImages: () => void;
+    moveFilesLeft: (listId: string, paths: string[]) => Promise<void>;
     tagFile: (mode: 'unreviewed' | 'accepted', index: number | null, tag?: string) => void;
     filteredIndexToUnfiltered: (index: number | null) => number | null;
     select: (id: string | null, index: number | null) => void;
@@ -246,6 +247,38 @@ export function ImageRoute() {
         }
     }
 
+    // lets async actions see the lists and selection as they are after awaiting
+    const latestRef = React.useRef({ unreviewedFiles, filteredAcceptedFiles, fileListId, selectedIndex });
+    latestRef.current = { unreviewedFiles, filteredAcceptedFiles, fileListId, selectedIndex };
+
+    // Moves several files one list to the left: accepted -> unreviewed -> removed (and trashed, depending on settings).
+    async function moveFilesLeft(listId: string, paths: string[]) {
+        const moved = new Set(paths);
+        const isUnreviewed = listId === 'unreviewedFiles';
+
+        if (isUnreviewed && settings.deleteRemovedUnreviewedFiles) {
+            const result = await api.saveDeleteFiles(unreviewedFiles.filter((file) => moved.has(file.path)));
+            // files that could not be deleted stay in the list
+            result.failed_files.forEach((path) => moved.delete(path));
+        }
+
+        const latest = latestRef.current;
+        const list = isUnreviewed ? latest.unreviewedFiles : latest.filteredAcceptedFiles;
+
+        if (isUnreviewed) {
+            setUnreviewedFiles((files) => files.filter((file) => !moved.has(file.path)));
+        } else {
+            const movedFiles = list.filter((file) => moved.has(file.path));
+            setAcceptedFiles((files) => files.filter((file) => !moved.has(file.path)));
+            setUnreviewedFiles((files) => [...files, ...movedFiles]);
+        }
+
+        // keep the same image selected, or the next remaining one if it was moved itself
+        if (latest.fileListId === listId && latest.selectedIndex !== null) {
+            setFocus(listId, list.slice(0, latest.selectedIndex).filter((file) => !moved.has(file.path)).length);
+        }
+    }
+
     // --- Marked files (spacebar) for the comparison view ---
 
     // files can leave the lists in many ways (save, clear, reject, ...) — drop stale marks centrally
@@ -408,6 +441,7 @@ export function ImageRoute() {
         unacceptFiles,
         clearUnreviewedImages,
         saveDeleteUnreviewedImages,
+        moveFilesLeft,
         tagFile,
         filteredIndexToUnfiltered,
         select,
