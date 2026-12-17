@@ -2,7 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { getMatches } from '@tauri-apps/plugin-cli';
 import { sortBy } from 'lodash-es';
 import React from 'react';
-import { Outlet, useLocation, useOutletContext } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useKeyPressEvent } from 'react-use';
 import { api } from '../../api';
 import { getFileExtension } from '../../common/functions';
@@ -13,6 +13,16 @@ import { File, useOrganizerContext } from '../main-screen/organizerContext';
 
 export const UNTAGGED_FILTER = '__UNTAGGED';
 export const TAG_KEY_PATTERN = /^[a-z0-9]$/;
+
+// a focused control or open dialog keeps its own meaning of keys like space and enter
+function isControlFocused(event: KeyboardEvent) {
+    return (
+        event.target instanceof HTMLElement &&
+        event.target.closest(
+            'button, a, input, textarea, select, [role="switch"], [role="checkbox"], [role="dialog"], [role="alertdialog"]',
+        ) !== null
+    );
+}
 
 export interface ImageRouteContextValue {
     unreviewedFiles: File[];
@@ -59,6 +69,7 @@ export function ImageRoute() {
     const { settings } = useSettingsContext();
     const { fileListId, selectedIndex, setFocus, setFiles } = useFileListFocusContext();
     const location = useLocation();
+    const navigate = useNavigate();
     // the comparison view has its own per-image controls; the list shortcuts must not fire there
     const onComparePage = location.pathname.startsWith('/image/compare');
 
@@ -469,14 +480,7 @@ export function ImageRoute() {
         },
     );
     useKeyPressEvent(' ', (e) => {
-        if (onComparePage || fileListId === null || selectedIndex === null) return;
-        // don't hijack space when a control is focused (buttons, switches, ...)
-        if (
-            e.target instanceof HTMLElement &&
-            e.target.closest('button, input, textarea, select, [role="switch"], [role="checkbox"]')
-        ) {
-            return;
-        }
+        if (onComparePage || fileListId === null || selectedIndex === null || isControlFocused(e)) return;
         const file = filesForId(fileListId)[selectedIndex];
         if (!file) return;
         e.preventDefault();
@@ -485,6 +489,12 @@ export function ImageRoute() {
         } else {
             toggleMarked(file.path);
         }
+    });
+
+    useKeyPressEvent('Enter', (e) => {
+        if (onComparePage || markedPaths.length === 0 || isControlFocused(e)) return;
+        e.preventDefault();
+        navigate('/image/compare');
     });
 
     const context: ImageRouteContextValue = {

@@ -180,7 +180,11 @@ export function ImageView() {
                 <div className="flex gap-2 items-center">
                     {markedPaths.length > 0 && (
                         <ButtonGroup>
-                            <Button variant="outline" onClick={() => navigate('/image/compare')}>
+                            <Button
+                                variant="outline"
+                                title="Markierte Bilder vergleichen (Enter)"
+                                onClick={() => navigate('/image/compare')}
+                            >
                                 <Columns2 size={16} /> Vergleichen ({markedPaths.length})
                             </Button>
                             <Button
