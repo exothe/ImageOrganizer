@@ -20,6 +20,8 @@ export interface ImageRouteContextValue {
     selectedTags: string[];
     setSelectedTags: React.Dispatch<React.SetStateAction<string[]>>;
     saveImageResult?: SaveImageResult;
+    saveDialogOpen: boolean;
+    setSaveDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
     deleteConfirmationOpen: boolean;
     setDeleteConfirmationOpen: React.Dispatch<React.SetStateAction<boolean>>;
     importImages: () => void;
@@ -56,6 +58,8 @@ export function ImageRoute() {
     const onComparePage = location.pathname.startsWith('/image/compare');
 
     const [saveImageResult, setSaveImageResult] = React.useState<SaveImageResult | undefined>();
+    // kept here rather than in the dialog, which remounts whenever the list view is re-entered
+    const [saveDialogOpen, setSaveDialogOpen] = React.useState<boolean>(false);
     const [selectedTags, setSelectedTags] = React.useState<string[]>([]);
     const [deleteConfirmationOpen, setDeleteConfirmationOpen] = React.useState<boolean>(false);
 
@@ -150,7 +154,15 @@ export function ImageRoute() {
             settings.saveAction,
             settings.sortVariant,
         );
+        if (Object.keys(result.renamed_files).length > 0) {
+            setAcceptedFiles((acceptedFiles) =>
+                acceptedFiles.map((file) =>
+                    file.path in result.renamed_files ? { path: result.renamed_files[file.path], tag: file.tag } : file,
+                ),
+            );
+        }
         setSaveImageResult(result);
+        setSaveDialogOpen(true);
     }
 
     function acceptFile(index: number | null) {
@@ -386,6 +398,8 @@ export function ImageRoute() {
         selectedTags,
         setSelectedTags,
         saveImageResult,
+        saveDialogOpen,
+        setSaveDialogOpen,
         deleteConfirmationOpen,
         setDeleteConfirmationOpen,
         importImages,

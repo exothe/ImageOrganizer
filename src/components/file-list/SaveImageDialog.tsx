@@ -1,32 +1,19 @@
 import { Button, Dialog } from '@radix-ui/themes';
 import { SaveImageResult } from '../../model/model';
-import React from 'react';
 import { X } from 'lucide-react';
 import { useOrganizerContext } from '../../routes/main-screen/organizerContext';
 import { getBasename } from '../../common/functions';
 
-export function SaveImageDialog({ saveImageResult }: { saveImageResult?: SaveImageResult }) {
-    const [open, setOpen] = React.useState<boolean>(false);
+export function SaveImageDialog({
+    saveImageResult,
+    open,
+    setOpen,
+}: {
+    saveImageResult?: SaveImageResult;
+    open: boolean;
+    setOpen: (open: boolean) => void;
+}) {
     const { setAcceptedFiles } = useOrganizerContext();
-
-    React.useEffect(() => {
-        if (saveImageResult) {
-            setOpen(true);
-
-            if (Object.keys(saveImageResult.renamed_files).length > 0) {
-                setAcceptedFiles((acceptedFiles) =>
-                    acceptedFiles.map((file) =>
-                        file.path in saveImageResult.renamed_files
-                            ? {
-                                  path: saveImageResult.renamed_files[file.path],
-                                  tag: file.tag,
-                              }
-                            : file,
-                    ),
-                );
-            }
-        }
-    }, [saveImageResult, setAcceptedFiles]);
 
     function clearAcceptedFiles() {
         if (saveImageResult) {

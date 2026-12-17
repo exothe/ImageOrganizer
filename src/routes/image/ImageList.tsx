@@ -22,6 +22,8 @@ export function ImageList() {
         selectedTags,
         setSelectedTags,
         saveImageResult,
+        saveDialogOpen,
+        setSaveDialogOpen,
         deleteConfirmationOpen,
         setDeleteConfirmationOpen,
         importImages,
@@ -155,7 +157,7 @@ export function ImageList() {
                     onSelect={(index) => select('acceptedFiles', index)}
                     removeTag={(index: number) => tagFile('accepted', filteredIndexToUnfiltered(index), undefined)}
                 />
-                <SaveImageDialog saveImageResult={saveImageResult} />
+                <SaveImageDialog saveImageResult={saveImageResult} open={saveDialogOpen} setOpen={setSaveDialogOpen} />
             </div>
             <Dialog.Root open={deleteConfirmationOpen} onOpenChange={setDeleteConfirmationOpen}>
                 <Dialog.Content>
