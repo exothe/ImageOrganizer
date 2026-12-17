@@ -81,8 +81,11 @@ function PreviewStrip() {
                     }
                 >
                     <button
-                        // shift + click marks a range and must not focus the button, which would block the space shortcut
-                        onMouseDown={(event) => event.shiftKey && event.preventDefault()}
+                        // a mouse click must leave no control focused, that would block the space shortcut
+                        onMouseDown={(event) => {
+                            event.preventDefault();
+                            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                        }}
                         onClick={(event) =>
                             event.shiftKey && fileListId !== null
                                 ? markUpTo(fileListId, index)
