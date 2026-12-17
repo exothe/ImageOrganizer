@@ -1,9 +1,11 @@
 import { Button, Spinner } from '@radix-ui/themes';
-import { ArrowLeft, ArrowRight, Layers, Move, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers, Move, Tag, Users, X } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { getBasename } from '../../common/functions';
+import { ButtonGroup } from '../../components/button/ButtonGroup';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/popover/Popover';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import {
     ImageOffset,
@@ -13,7 +15,7 @@ import {
     ZoomTransform,
 } from '../../components/zoomable-image/ZoomableImage';
 import { DetectFacesResult, FaceMergeError } from '../../model/model';
-import { useImageRoute } from '../image/ImageRoute';
+import { TAG_KEY_PATTERN, useImageRoute } from '../image/ImageRoute';
 import { FaceBoxOverlay } from './FaceBoxOverlay';
 import { ImageContextMenu } from '../../components/image-context-menu/ImageContextMenu';
 
@@ -30,6 +32,41 @@ type MergeState =
 function errorMessage(error: unknown): string {
     const message = (error as FaceMergeError)?.message;
     return typeof message === 'string' ? message : String(error);
+}
+
+// Asks for a tag key and reports it. Escape or a click outside cancels.
+function AcceptWithTagButton({ onTag }: { onTag: (tag: string) => void }) {
+    const [open, setOpen] = React.useState(false);
+
+    // Reacts to the release of the key: accepting the last image leaves this view, and a key that is still held down
+    // would then trigger the tag shortcut on the next image.
+    function onKeyUp(event: React.KeyboardEvent) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const tag = event.key.toLowerCase();
+        if (!TAG_KEY_PATTERN.test(tag)) return;
+        setOpen(false);
+        onTag(tag);
+    }
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button
+                    variant="outline"
+                    color="green"
+                    className="-ml-px"
+                    title="Bild mit Tag akzeptieren"
+                    aria-label="Bild mit Tag akzeptieren"
+                >
+                    <Tag size={16} />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto text-center text-sm" side="top" onKeyUp={onKeyUp}>
+                <div className="font-medium">Welcher Tag?</div>
+                <div>Taste drücken (a–z, 0–9)</div>
+            </PopoverContent>
+        </Popover>
+    );
 }
 
 export function ImageCompare() {
@@ -185,15 +222,20 @@ export function ImageCompare() {
                                         {list === 'unreviewed' ? 'Ablehnen' : 'Zurücknehmen'}
                                     </Button>
                                     {list === 'unreviewed' && (
-                                        <Button
-                                            variant="outline"
-                                            color="green"
-                                            title="Bild akzeptieren"
-                                            onClick={() => decideMarkedFile(file.path, 'right')}
-                                        >
-                                            Akzeptieren
-                                            <ArrowRight size={16} />
-                                        </Button>
+                                        <ButtonGroup>
+                                            <Button
+                                                variant="outline"
+                                                color="green"
+                                                title="Bild akzeptieren"
+                                                onClick={() => decideMarkedFile(file.path, 'right')}
+                                            >
+                                                Akzeptieren
+                                                <ArrowRight size={16} />
+                                            </Button>
+                                            <AcceptWithTagButton
+                                                onTag={(tag) => decideMarkedFile(file.path, 'right', tag)}
+                                            />
+                                        </ButtonGroup>
                                     )}
                                 </div>
                             )}

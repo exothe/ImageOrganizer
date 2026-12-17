@@ -12,6 +12,7 @@ import { SaveImageResult } from '../../model/model';
 import { File, useOrganizerContext } from '../main-screen/organizerContext';
 
 export const UNTAGGED_FILTER = '__UNTAGGED';
+export const TAG_KEY_PATTERN = /^[a-z0-9]$/;
 
 export interface ImageRouteContextValue {
     unreviewedFiles: File[];
@@ -36,7 +37,7 @@ export interface ImageRouteContextValue {
     select: (id: string | null, index: number | null) => void;
     markedPaths: string[];
     markedFiles: MarkedFile[];
-    decideMarkedFile: (path: string, direction: 'left' | 'right') => void;
+    decideMarkedFile: (path: string, direction: 'left' | 'right', tag?: string) => void;
     addMergedFile: (path: string) => void;
 }
 
@@ -166,7 +167,7 @@ export function ImageRoute() {
         setSaveDialogOpen(true);
     }
 
-    function acceptFile(index: number | null) {
+    function acceptFile(index: number | null, tag?: string) {
         if (index === null) return;
 
         const file = unreviewedFiles[index];
@@ -174,7 +175,7 @@ export function ImageRoute() {
             ...unreviewedFiles.slice(0, index),
             ...unreviewedFiles.slice(index + 1),
         ]);
-        setAcceptedFiles((acceptedFiles) => [...acceptedFiles, file]);
+        setAcceptedFiles((acceptedFiles) => [...acceptedFiles, tag === undefined ? file : { ...file, tag }]);
     }
 
     async function rejectFile(index: number | null) {
@@ -307,13 +308,13 @@ export function ImageRoute() {
         setMarkedPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
     }
 
-    async function decideMarkedFile(path: string, direction: 'left' | 'right') {
+    async function decideMarkedFile(path: string, direction: 'left' | 'right', tag?: string) {
         const unreviewedIndex = unreviewedFiles.findIndex((file) => file.path === path);
         if (unreviewedIndex !== -1) {
             if (direction === 'left') {
                 if (!(await rejectFile(unreviewedIndex))) return;
             } else {
-                acceptFile(unreviewedIndex);
+                acceptFile(unreviewedIndex, tag);
             }
         } else {
             const acceptedIndex = acceptedFiles.findIndex((file) => file.path === path);
@@ -398,7 +399,7 @@ export function ImageRoute() {
         }
     });
     useKeyPressEvent(
-        (e) => /^[a-z0-9]$/.test(e.key),
+        (e) => TAG_KEY_PATTERN.test(e.key),
         (e) => {
             if (onComparePage || selectedIndex === null) return;
             if (fileListId === 'unreviewedFiles') {
