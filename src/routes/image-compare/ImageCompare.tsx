@@ -1,11 +1,12 @@
 import { Button, Spinner } from '@radix-ui/themes';
-import { ArrowLeft, ArrowRight, Layers, Move, Tag, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers, Move, Tag, Undo2, Users, X } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../api';
+import { api, imageSrc } from '../../api';
 import { getBasename } from '../../common/functions';
 import { ButtonGroup } from '../../components/button/ButtonGroup';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/popover/Popover';
+import { cn } from '../../components/utils';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import {
     ImageOffset,
@@ -15,7 +16,7 @@ import {
     ZoomTransform,
 } from '../../components/zoomable-image/ZoomableImage';
 import { DetectFacesResult, FaceMergeError } from '../../model/model';
-import { TAG_KEY_PATTERN, useImageRoute } from '../image/ImageRoute';
+import { MarkedFile, TAG_KEY_PATTERN, useImageRoute } from '../image/ImageRoute';
 import { FaceBoxOverlay } from './FaceBoxOverlay';
 import { ImageContextMenu } from '../../components/image-context-menu/ImageContextMenu';
 
@@ -69,8 +70,46 @@ function AcceptWithTagButton({ onTag }: { onTag: (tag: string) => void }) {
     );
 }
 
+// Lists the images marked for rejection. A click on one brings it back into the comparison.
+function RejectedImagesButton({
+    files,
+    disabled,
+    onRecover,
+}: {
+    files: MarkedFile[];
+    disabled: boolean;
+    onRecover: (path: string) => void;
+}) {
+    return (
+        <Popover>
+            <PopoverTrigger asChild>
+                <Button variant="outline" color="red" disabled={disabled} title="Abgelehnte Bilder wiederherstellen">
+                    <Undo2 size={16} />
+                    Abgelehnt ({files.length})
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto" align="start">
+                <div className="pb-2 text-sm">Zum Wiederherstellen anklicken</div>
+                <div className="grid grid-cols-3 gap-2 max-h-[60vh] overflow-y-auto">
+                    {files.map(({ file }) => (
+                        <button
+                            key={file.path}
+                            className="w-32 flex flex-col items-center gap-1 rounded border p-1 hover:bg-gray-300"
+                            title={`${getBasename(file.path)} wiederherstellen`}
+                            onClick={() => onRecover(file.path)}
+                        >
+                            <img src={imageSrc(file.path)} alt="" draggable={false} className="h-24 object-contain" />
+                            <span className="w-full truncate text-xs">{getBasename(file.path)}</span>
+                        </button>
+                    ))}
+                </div>
+            </PopoverContent>
+        </Popover>
+    );
+}
+
 export function ImageCompare() {
-    const { markedFiles, decideMarkedFile, addMergedFile } = useImageRoute();
+    const { markedFiles, acceptMarkedFile, rejectMarkedFiles, addMergedFile } = useImageRoute();
     const { settings } = useSettingsContext();
     const navigate = useNavigate();
     // one transform for all images: zooming/panning one zooms/pans them all
@@ -78,6 +117,9 @@ export function ImageCompare() {
     // per-image shift on top of the shared transform (right-drag), to line up subjects that sit at different spots
     const [offsets, setOffsets] = React.useState<Record<string, ImageOffset>>({});
     const [merge, setMerge] = React.useState<MergeState>({ phase: 'off' });
+    // only hidden from the grid; the rejection is carried out when leaving this view
+    const [rejectedPaths, setRejectedPaths] = React.useState<string[]>([]);
+    const [leaving, setLeaving] = React.useState(false);
 
     React.useEffect(() => {
         if (markedFiles.length === 0) {
@@ -89,17 +131,29 @@ export function ImageCompare() {
         return null;
     }
 
-    const columns = Math.ceil(Math.sqrt(markedFiles.length));
+    const visibleFiles = markedFiles.filter(({ file }) => !rejectedPaths.includes(file.path));
+    const rejectedFiles = markedFiles.filter(({ file }) => rejectedPaths.includes(file.path));
+    const columns = Math.ceil(Math.sqrt(visibleFiles.length));
     const mergeMode = merge.phase === 'selecting' || merge.phase === 'merging';
-    const hasOffsets = markedFiles.some(({ file }) => {
+    const hasOffsets = visibleFiles.some(({ file }) => {
         const offset = offsets[file.path];
         return offset !== undefined && (offset.x !== 0 || offset.y !== 0);
     });
 
+    async function leave() {
+        setLeaving(true);
+        try {
+            await rejectMarkedFiles(rejectedPaths);
+            navigate('/image/view');
+        } finally {
+            setLeaving(false);
+        }
+    }
+
     async function startDetection() {
         setMerge({ phase: 'detecting' });
         try {
-            const result = await api.detectMergeFaces(markedFiles.map((m) => m.file.path));
+            const result = await api.detectMergeFaces(visibleFiles.map((m) => m.file.path));
             // preselect the sharpest detection per person; the user only overrides the bad ones
             const selections: Record<number, string> = {};
             const bestScore: Record<number, number> = {};
@@ -147,19 +201,28 @@ export function ImageCompare() {
     return (
         <div className="fixed inset-0 z-50 flex flex-col p-4">
             <div className="flex justify-between items-center pb-4">
-                {merge.phase === 'off' && markedFiles.length >= 2 ? (
-                    <Button variant="outline" onClick={startDetection}>
-                        <Users size={16} />
-                        Gesichter kombinieren
-                    </Button>
-                ) : merge.phase === 'detecting' ? (
-                    <span className="flex items-center gap-2 text-sm">
-                        <Spinner /> Gesichter werden erkannt…
-                    </span>
-                ) : (
-                    <span></span>
-                )}
-                <h1 className="text-xl">Bildvergleich ({markedFiles.length})</h1>
+                <div className="flex items-center gap-2">
+                    {merge.phase === 'off' && visibleFiles.length >= 2 && (
+                        <Button variant="outline" onClick={startDetection}>
+                            <Users size={16} />
+                            Gesichter kombinieren
+                        </Button>
+                    )}
+                    {merge.phase === 'detecting' && (
+                        <span className="flex items-center gap-2 text-sm">
+                            <Spinner /> Gesichter werden erkannt…
+                        </span>
+                    )}
+                    {rejectedFiles.length > 0 && (
+                        <RejectedImagesButton
+                            files={rejectedFiles}
+                            // a recovered photo would be missing from the running merge session
+                            disabled={leaving || mergeMode || merge.phase === 'detecting'}
+                            onRecover={(path) => setRejectedPaths((prev) => prev.filter((p) => p !== path))}
+                        />
+                    )}
+                </div>
+                <h1 className="text-xl">Bildvergleich ({visibleFiles.length})</h1>
                 <div className="flex items-center gap-2">
                     {hasOffsets && (
                         <Button
@@ -171,16 +234,24 @@ export function ImageCompare() {
                             Versatz zurücksetzen
                         </Button>
                     )}
-                    <Button variant="ghost" onClick={() => navigate('/image/view')}>
+                    <Button variant="ghost" disabled={leaving} onClick={leave}>
                         <X />
                     </Button>
                 </div>
             </div>
+            {visibleFiles.length === 0 && (
+                <div className="flex-1 flex flex-col items-center justify-center gap-4">
+                    <span>Alle Bilder sind bewertet. Abgelehnte Bilder können noch wiederhergestellt werden.</span>
+                    <Button disabled={leaving} onClick={leave}>
+                        Fertig
+                    </Button>
+                </div>
+            )}
             <div
-                className="flex-1 min-h-0 grid gap-2 auto-rows-fr"
+                className={cn('flex-1 min-h-0 grid gap-2 auto-rows-fr', visibleFiles.length === 0 && 'hidden')}
                 style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
             >
-                {markedFiles.map(({ file, list }) => {
+                {visibleFiles.map(({ file, list }) => {
                     const photo = mergeMode ? merge.result.photos.find((p) => p.path === file.path) : undefined;
                     return (
                         <div key={file.path} className="flex flex-col min-h-0 gap-1 border rounded-lg p-2">
@@ -216,7 +287,8 @@ export function ImageCompare() {
                                         variant="outline"
                                         color="red"
                                         title={list === 'unreviewed' ? 'Bild ablehnen' : 'Bild zurück zu unbewertet'}
-                                        onClick={() => decideMarkedFile(file.path, 'left')}
+                                        disabled={leaving}
+                                        onClick={() => setRejectedPaths((prev) => [...prev, file.path])}
                                     >
                                         <ArrowLeft size={16} />
                                         {list === 'unreviewed' ? 'Ablehnen' : 'Zurücknehmen'}
@@ -227,14 +299,12 @@ export function ImageCompare() {
                                                 variant="outline"
                                                 color="green"
                                                 title="Bild akzeptieren"
-                                                onClick={() => decideMarkedFile(file.path, 'right')}
+                                                onClick={() => acceptMarkedFile(file.path)}
                                             >
                                                 Akzeptieren
                                                 <ArrowRight size={16} />
                                             </Button>
-                                            <AcceptWithTagButton
-                                                onTag={(tag) => decideMarkedFile(file.path, 'right', tag)}
-                                            />
+                                            <AcceptWithTagButton onTag={(tag) => acceptMarkedFile(file.path, tag)} />
                                         </ButtonGroup>
                                     )}
                                 </div>

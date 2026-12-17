@@ -37,7 +37,8 @@ export interface ImageRouteContextValue {
     select: (id: string | null, index: number | null) => void;
     markedPaths: string[];
     markedFiles: MarkedFile[];
-    decideMarkedFile: (path: string, direction: 'left' | 'right', tag?: string) => void;
+    acceptMarkedFile: (path: string, tag?: string) => void;
+    rejectMarkedFiles: (paths: string[]) => Promise<void>;
     addMergedFile: (path: string) => void;
 }
 
@@ -179,18 +180,17 @@ export function ImageRoute() {
     }
 
     async function rejectFile(index: number | null) {
-        if (index === null) return false;
+        if (index === null) return;
         if (settings.deleteRemovedUnreviewedFiles) {
             const result = await api.saveDeleteFiles([unreviewedFiles[index]]);
             if (!result.success) {
-                return false;
+                return;
             }
         }
         setUnreviewedFiles((unreviewedFiles) => [
             ...unreviewedFiles.slice(0, index),
             ...unreviewedFiles.slice(index + 1),
         ]);
-        return true;
     }
 
     function unacceptFile(index: number | null) {
@@ -249,8 +249,14 @@ export function ImageRoute() {
     }
 
     // lets async actions see the lists and selection as they are after awaiting
-    const latestRef = React.useRef({ unreviewedFiles, filteredAcceptedFiles, fileListId, selectedIndex });
-    latestRef.current = { unreviewedFiles, filteredAcceptedFiles, fileListId, selectedIndex };
+    const latestRef = React.useRef({
+        unreviewedFiles,
+        acceptedFiles,
+        filteredAcceptedFiles,
+        fileListId,
+        selectedIndex,
+    });
+    latestRef.current = { unreviewedFiles, acceptedFiles, filteredAcceptedFiles, fileListId, selectedIndex };
 
     // Moves several files one list to the left: accepted -> unreviewed -> removed (and trashed, depending on settings).
     async function moveFilesLeft(listId: string, paths: string[]) {
@@ -269,7 +275,8 @@ export function ImageRoute() {
         if (isUnreviewed) {
             setUnreviewedFiles((files) => files.filter((file) => !moved.has(file.path)));
         } else {
-            const movedFiles = list.filter((file) => moved.has(file.path));
+            // not the filtered list: files hidden by the tag filter would get lost
+            const movedFiles = latest.acceptedFiles.filter((file) => moved.has(file.path));
             setAcceptedFiles((files) => files.filter((file) => !moved.has(file.path)));
             setUnreviewedFiles((files) => [...files, ...movedFiles]);
         }
@@ -308,20 +315,23 @@ export function ImageRoute() {
         setMarkedPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
     }
 
-    async function decideMarkedFile(path: string, direction: 'left' | 'right', tag?: string) {
-        const unreviewedIndex = unreviewedFiles.findIndex((file) => file.path === path);
-        if (unreviewedIndex !== -1) {
-            if (direction === 'left') {
-                if (!(await rejectFile(unreviewedIndex))) return;
-            } else {
-                acceptFile(unreviewedIndex, tag);
-            }
-        } else {
-            const acceptedIndex = acceptedFiles.findIndex((file) => file.path === path);
-            if (acceptedIndex === -1 || direction === 'right') return;
-            unacceptFile(acceptedIndex);
-        }
+    function acceptMarkedFile(path: string, tag?: string) {
+        const index = unreviewedFiles.findIndex((file) => file.path === path);
+        if (index === -1) return;
+        acceptFile(index, tag);
         setMarkedPaths((prev) => prev.filter((p) => p !== path));
+    }
+
+    // Carries out the rejections collected in the comparison view.
+    async function rejectMarkedFiles(paths: string[]) {
+        const rejected = new Set(paths);
+        const pathsIn = (files: File[]) => files.map((file) => file.path).filter((path) => rejected.has(path));
+        const unreviewedPaths = pathsIn(unreviewedFiles);
+        const acceptedPaths = pathsIn(acceptedFiles);
+
+        if (unreviewedPaths.length > 0) await moveFilesLeft('unreviewedFiles', unreviewedPaths);
+        if (acceptedPaths.length > 0) await moveFilesLeft('acceptedFiles', acceptedPaths);
+        setMarkedPaths((prev) => prev.filter((path) => !rejected.has(path)));
     }
 
     // A freshly merged photo joins the unreviewed list (first position, so it leads the compare
@@ -448,7 +458,8 @@ export function ImageRoute() {
         select,
         markedPaths,
         markedFiles,
-        decideMarkedFile,
+        acceptMarkedFile,
+        rejectMarkedFiles,
         addMergedFile,
     };
 
