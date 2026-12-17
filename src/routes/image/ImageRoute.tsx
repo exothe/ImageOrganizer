@@ -1,3 +1,4 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open } from '@tauri-apps/plugin-dialog';
 import { getMatches } from '@tauri-apps/plugin-cli';
 import { sortBy } from 'lodash-es';
@@ -13,6 +14,7 @@ import { File, useOrganizerContext } from '../main-screen/organizerContext';
 
 export const UNTAGGED_FILTER = '__UNTAGGED';
 export const TAG_KEY_PATTERN = /^[a-z0-9]$/;
+const IMAGE_EXTENSIONS = ['svg', 'png', 'jpeg', 'jpg', 'webp', 'gif', 'jxl'];
 
 // a focused control or open dialog keeps its own meaning of keys like space and enter
 function isControlFocused(event: KeyboardEvent) {
@@ -78,34 +80,7 @@ export function ImageRoute() {
     const [saveDialogOpen, setSaveDialogOpen] = React.useState<boolean>(false);
     const [selectedTags, setSelectedTags] = React.useState<string[]>([]);
     const [deleteConfirmationOpen, setDeleteConfirmationOpen] = React.useState<boolean>(false);
-
-    React.useEffect(() => {
-        const addFiles = (paths: string[]) => {
-            const images = paths.filter((p) => getFileExtension(p) !== undefined);
-            if (images.length === 0) return;
-            setUnreviewedFiles((prev) => [
-                ...prev,
-                ...images.filter((path) => !prev.some((f) => f.path === path)).map((path) => ({ path })),
-            ]);
-        };
-
-        // Windows/Linux: files passed as CLI args
-        getMatches()
-            .then((matches) => {
-                const fileArg = matches.args?.files?.value;
-                const paths =
-                    typeof fileArg === 'string'
-                        ? [fileArg]
-                        : Array.isArray(fileArg)
-                          ? fileArg.filter((item): item is string => typeof item === 'string')
-                          : [];
-                addFiles(paths);
-            })
-            .catch(console.error);
-
-        // macOS: files buffered in Rust state before this listener was registered
-        api.getOpenWithFiles().then(addFiles).catch(console.error);
-    }, [setUnreviewedFiles]);
+    const [draggingFiles, setDraggingFiles] = React.useState(false);
 
     const fileTags = React.useMemo(() => {
         const tags = new Set(acceptedFiles.map((file) => file.tag));
@@ -134,30 +109,13 @@ export function ImageRoute() {
             directory: false,
             filters: [
                 {
-                    extensions: ['svg', 'png', 'jpeg', 'jpg', 'webp', 'gif', 'jxl'],
+                    extensions: IMAGE_EXTENSIONS,
                     name: 'image-filter',
                 },
             ],
         });
 
-        if (!files) {
-            return;
-        }
-
-        const filteredFiles = (typeof files === 'string' ? [files] : files).filter((file) => {
-            const hasExtension = getFileExtension(file) !== undefined;
-            const inUnreviewedFiles = unreviewedFiles.some((it) => it.path === file);
-            const inAcceptedFiles = acceptedFiles.some((it) => it.path === file);
-
-            return hasExtension && !inUnreviewedFiles && !inAcceptedFiles;
-        });
-
-        setUnreviewedFiles((unreviewedFiles) => [
-            ...unreviewedFiles,
-            ...filteredFiles.map((file) => ({
-                path: file,
-            })),
-        ]);
+        if (files) addImages(typeof files === 'string' ? [files] : files);
     }
 
     async function saveImages() {
@@ -270,6 +228,50 @@ export function ImageRoute() {
         selectedIndex,
     });
     latestRef.current = { unreviewedFiles, acceptedFiles, filteredAcceptedFiles, fileListId, selectedIndex };
+
+    // Adds images that are in neither list yet; other files (and folders) are skipped.
+    const addImages = React.useCallback(
+        (paths: string[]) => {
+            const known = new Set(latestRef.current.acceptedFiles.map((file) => file.path));
+            const images = paths.filter(
+                (path) => IMAGE_EXTENSIONS.includes(getFileExtension(path)?.toLowerCase() ?? '') && !known.has(path),
+            );
+            if (images.length === 0) return;
+            setUnreviewedFiles((prev) => [
+                ...prev,
+                ...images.filter((path) => !prev.some((file) => file.path === path)).map((path) => ({ path })),
+            ]);
+        },
+        [setUnreviewedFiles],
+    );
+
+    React.useEffect(() => {
+        // Windows/Linux: files passed as CLI args
+        getMatches()
+            .then((matches) => {
+                const fileArg = matches.args?.files?.value;
+                const paths =
+                    typeof fileArg === 'string'
+                        ? [fileArg]
+                        : Array.isArray(fileArg)
+                          ? fileArg.filter((item): item is string => typeof item === 'string')
+                          : [];
+                addImages(paths);
+            })
+            .catch(console.error);
+
+        // macOS: files buffered in Rust state before this listener was registered
+        api.getOpenWithFiles().then(addImages).catch(console.error);
+
+        // drag and drop from the file manager anywhere onto the window
+        const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+            setDraggingFiles(payload.type === 'enter' || payload.type === 'over');
+            if (payload.type === 'drop') addImages(payload.paths);
+        });
+        return () => {
+            unlisten.then((stop) => stop()).catch(console.error);
+        };
+    }, [addImages]);
 
     // Moves several files one list to the left: accepted -> unreviewed -> removed (and trashed, depending on settings).
     async function moveFilesLeft(listId: string, paths: string[]) {
@@ -527,5 +529,14 @@ export function ImageRoute() {
         addMergedFile,
     };
 
-    return <Outlet context={context} />;
+    return (
+        <>
+            <Outlet context={context} />
+            {draggingFiles && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center pointer-events-none bg-background/80 border-4 border-dashed border-primary text-2xl">
+                    Bilder hier ablegen
+                </div>
+            )}
+        </>
+    );
 }
