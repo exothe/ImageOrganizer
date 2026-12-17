@@ -4,6 +4,7 @@ import { Columns2, X } from 'lucide-react';
 import { getBasename } from '../../common/functions';
 import { imageSrc } from '../../api';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
+import { ButtonGroup } from '../../components/button/ButtonGroup';
 import { Switch } from '../../components/switch/Switch';
 import { ZoomableImage } from '../../components/zoomable-image/ZoomableImage';
 import { cn } from '../../components/utils';
@@ -17,7 +18,7 @@ const PREVIEW_GAP = 8;
 
 function PreviewStrip() {
     const { fileListId, selectedIndex } = useFileListFocusContext();
-    const { unreviewedFiles, filteredAcceptedFiles, select, markedPaths, moveFilesLeft } = useImageRoute();
+    const { unreviewedFiles, filteredAcceptedFiles, select, markedPaths, markUpTo, moveFilesLeft } = useImageRoute();
     const { settings } = useSettingsContext();
     const [pathsToDelete, setPathsToDelete] = React.useState<string[]>([]);
     const [deleteConfirmationOpen, setDeleteConfirmationOpen] = React.useState(false);
@@ -80,7 +81,13 @@ function PreviewStrip() {
                     }
                 >
                     <button
-                        onClick={() => select(fileListId, index)}
+                        // shift + click marks a range and must not focus the button, which would block the space shortcut
+                        onMouseDown={(event) => event.shiftKey && event.preventDefault()}
+                        onClick={(event) =>
+                            event.shiftKey && fileListId !== null
+                                ? markUpTo(fileListId, index)
+                                : select(fileListId, index)
+                        }
                         className={cn(
                             'w-full flex items-center justify-center rounded p-1',
                             markedPaths.includes(file.path) && 'bg-gray-300',
@@ -126,7 +133,7 @@ function PreviewStrip() {
 export function ImageView() {
     const { files, fileListId } = useFileListFocusContext();
     const { settings, setSettings } = useSettingsContext();
-    const { markedPaths } = useImageRoute();
+    const { markedPaths, clearMarked } = useImageRoute();
     const navigate = useNavigate();
     const [swipeGhost, setSwipeGhost] = React.useState<{ path: string; direction: 'left' | 'right' } | null>(null);
 
@@ -169,9 +176,20 @@ export function ImageView() {
                 <h1 className="text-xl">{getBasename(files.current.path)}</h1>
                 <div className="flex gap-2 items-center">
                     {markedPaths.length > 0 && (
-                        <Button variant="outline" onClick={() => navigate('/image/compare')}>
-                            <Columns2 size={16} /> Vergleichen ({markedPaths.length})
-                        </Button>
+                        <ButtonGroup>
+                            <Button variant="outline" onClick={() => navigate('/image/compare')}>
+                                <Columns2 size={16} /> Vergleichen ({markedPaths.length})
+                            </Button>
+                            <Button
+                                variant="outline"
+                                className="-ml-px"
+                                title="Alle Markierungen aufheben"
+                                aria-label="Alle Markierungen aufheben"
+                                onClick={clearMarked}
+                            >
+                                <X size={16} />
+                            </Button>
+                        </ButtonGroup>
                     )}
                     <label className="p-2 h-8 flex gap-2 items-center text-sm border rounded-lg">
                         <span className={cn(settings.showNeighbooringPictures && 'opacity-25')}>ohne Vorschau</span>

@@ -17,7 +17,7 @@ export function FileListRow({
     file: File;
     selected: boolean;
     marked: boolean;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent) => void;
     removeTag: () => void;
 }) {
     return (
@@ -28,6 +28,8 @@ export function FileListRow({
                 selected && 'bg-blue-400 hover:bg-blue-500',
                 marked && selected && 'bg-blue-600 hover:bg-blue-700',
             )}
+            // shift + click marks a range and must not select text
+            onMouseDown={(event) => event.shiftKey && event.preventDefault()}
             onClick={onClick}
         >
             <span>{getBasename(file.path)}</span>

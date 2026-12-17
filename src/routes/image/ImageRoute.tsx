@@ -37,6 +37,8 @@ export interface ImageRouteContextValue {
     select: (id: string | null, index: number | null) => void;
     markedPaths: string[];
     markedFiles: MarkedFile[];
+    markUpTo: (listId: string, index: number) => void;
+    clearMarked: () => void;
     acceptMarkedFile: (path: string, tag?: string) => void;
     rejectMarkedFiles: (paths: string[]) => Promise<void>;
     addMergedFile: (path: string) => void;
@@ -311,8 +313,43 @@ export function ImageRoute() {
         ];
     }, [markedPaths, unreviewedFiles, acceptedFiles]);
 
+    // last image marked with space: the start of a range marked with shift + space
+    const markAnchorRef = React.useRef<string | null>(null);
+
     function toggleMarked(path: string) {
+        if (!markedPaths.includes(path)) markAnchorRef.current = path;
         setMarkedPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
+    }
+
+    // only adds marks, so several ranges can be combined
+    function markRange(listId: string, from: number, to: number) {
+        const paths = filesForId(listId)
+            .slice(Math.min(from, to), Math.max(from, to) + 1)
+            .map((file) => file.path);
+        setMarkedPaths((prev) => [...new Set([...prev, ...paths])]);
+    }
+
+    function markFromAnchor(listId: string, index: number) {
+        const files = filesForId(listId);
+        const anchor = markAnchorRef.current;
+        const from = files.findIndex((file) => file.path === anchor && markedPaths.includes(file.path));
+        if (from === -1) markAnchorRef.current = files[index].path;
+        markRange(listId, from === -1 ? index : from, index);
+    }
+
+    // shift + click: marks from the current image to the clicked one
+    function markUpTo(listId: string, index: number) {
+        if (fileListId === listId && selectedIndex !== null) {
+            markRange(listId, selectedIndex, index);
+        } else {
+            // no current image in this list: start here
+            select(listId, index);
+            markRange(listId, index, index);
+        }
+    }
+
+    function clearMarked() {
+        setMarkedPaths([]);
     }
 
     function acceptMarkedFile(path: string, tag?: string) {
@@ -443,7 +480,11 @@ export function ImageRoute() {
         const file = filesForId(fileListId)[selectedIndex];
         if (!file) return;
         e.preventDefault();
-        toggleMarked(file.path);
+        if (e.shiftKey) {
+            markFromAnchor(fileListId, selectedIndex);
+        } else {
+            toggleMarked(file.path);
+        }
     });
 
     const context: ImageRouteContextValue = {
@@ -469,6 +510,8 @@ export function ImageRoute() {
         select,
         markedPaths,
         markedFiles,
+        markUpTo,
+        clearMarked,
         acceptMarkedFile,
         rejectMarkedFiles,
         addMergedFile,

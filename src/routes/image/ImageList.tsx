@@ -35,6 +35,7 @@ export function ImageList() {
         tagFile,
         filteredIndexToUnfiltered,
         select,
+        markUpTo,
     } = useImageRoute();
 
     return (
@@ -149,12 +150,14 @@ export function ImageList() {
                     files={unreviewedFiles}
                     id="unreviewedFiles"
                     onSelect={(index) => select('unreviewedFiles', index)}
+                    onMarkUpTo={(index) => markUpTo('unreviewedFiles', index)}
                     removeTag={(index: number) => tagFile('unreviewed', index, undefined)}
                 />
                 <FileList
                     files={filteredAcceptedFiles}
                     id="acceptedFiles"
                     onSelect={(index) => select('acceptedFiles', index)}
+                    onMarkUpTo={(index) => markUpTo('acceptedFiles', index)}
                     removeTag={(index: number) => tagFile('accepted', filteredIndexToUnfiltered(index), undefined)}
                 />
                 <SaveImageDialog saveImageResult={saveImageResult} open={saveDialogOpen} setOpen={setSaveDialogOpen} />

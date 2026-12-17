@@ -7,11 +7,13 @@ export function FileList({
     id,
     removeTag,
     onSelect,
+    onMarkUpTo,
 }: {
     files: File[];
     id: string;
     removeTag: (index: number) => void;
     onSelect: (index: number) => void;
+    onMarkUpTo: (index: number) => void;
 }) {
     const { fileListId, selectedIndex } = useFileListFocusContext();
     const { markedPaths } = useOrganizerContext();
@@ -25,7 +27,7 @@ export function FileList({
                     file={file}
                     selected={isActive && i === selectedIndex}
                     marked={markedPaths.includes(file.path)}
-                    onClick={() => onSelect(i)}
+                    onClick={(event) => (event.shiftKey ? onMarkUpTo(i) : onSelect(i))}
                     removeTag={() => removeTag(i)}
                 />
             ))}
