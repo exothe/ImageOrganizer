@@ -26,6 +26,11 @@ export const api = {
         });
     },
 
+    /** Moves files back to where they were before `saveDeleteFiles` trashed them. */
+    async restoreTrashedFiles(paths: string[]): Promise<RemoveFileResult> {
+        return await invoke('restore_trashed_files', { paths });
+    },
+
     async getOpenWithFiles(): Promise<string[]> {
         return await invoke('get_open_with_files');
     },

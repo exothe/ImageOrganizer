@@ -27,6 +27,7 @@ fn main() {
     tauri::Builder::default()
         .manage(OpenWithFiles(Mutex::new(vec![])))
         .manage(face_merge::FaceMergeState::default())
+        .manage(file_operations::recycle::TrashedFiles::default())
         .plugin(tauri_plugin_cli::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -48,6 +49,7 @@ fn main() {
             get_open_with_files,
             file_operations::save_files,
             file_operations::save_delete_files,
+            file_operations::restore_trashed_files,
             file_operations::open_file_with,
             face_merge::detect_merge_faces,
             face_merge::merge_faces,

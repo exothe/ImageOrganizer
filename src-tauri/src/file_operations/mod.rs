@@ -4,6 +4,7 @@ use std::fs::{copy, rename};
 use std::path::Path;
 
 mod file_sorting;
+pub mod recycle;
 
 #[derive(serde::Serialize)]
 pub struct SaveResult {
@@ -237,17 +238,19 @@ fn normalize_program_name(name: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn save_delete_files(files: Vec<UserFile>) -> RemoveResult {
-    let mut result = RemoveResult {
-        success: true,
-        failed_files: vec![],
-    };
-    for file in files {
-        if let Err(_) = trash::delete(&file.path) {
-            result.failed_files.push(file.path);
-            result.success = false;
-        }
-    }
+pub async fn save_delete_files(
+    files: Vec<UserFile>,
+    trashed: tauri::State<'_, recycle::TrashedFiles>,
+) -> Result<RemoveResult, ()> {
+    let failed_files = recycle::trash(files.into_iter().map(|file| file.path).collect(), &trashed);
+    Ok(RemoveResult { success: failed_files.is_empty(), failed_files })
+}
 
-    return result;
+#[tauri::command]
+pub async fn restore_trashed_files(
+    paths: Vec<String>,
+    trashed: tauri::State<'_, recycle::TrashedFiles>,
+) -> Result<RemoveResult, ()> {
+    let failed_files = recycle::restore(paths, &trashed);
+    Ok(RemoveResult { success: failed_files.is_empty(), failed_files })
 }

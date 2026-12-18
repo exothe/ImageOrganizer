@@ -1,12 +1,12 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { open } from '@tauri-apps/plugin-dialog';
+import { message, open } from '@tauri-apps/plugin-dialog';
 import { getMatches } from '@tauri-apps/plugin-cli';
 import { sortBy } from 'lodash-es';
 import React from 'react';
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
-import { useKeyPressEvent } from 'react-use';
+import { useKey, useKeyPressEvent } from 'react-use';
 import { api } from '../../api';
-import { getFileExtension } from '../../common/functions';
+import { getBasename, getFileExtension } from '../../common/functions';
 import { useFileListFocusContext } from '../../components/file-list/fileListFocusContext';
 import { useSettingsContext } from '../../components/settings/SettingsContext';
 import { SaveImageResult } from '../../model/model';
@@ -24,6 +24,16 @@ function isControlFocused(event: KeyboardEvent) {
             'button, a, input, textarea, select, [role="switch"], [role="checkbox"], [role="dialog"], [role="alertdialog"]',
         ) !== null
     );
+}
+
+// One decision about a single image, as needed to take it back. index: its position in the list it came from.
+type HistoryEntry =
+    | { kind: 'accept'; file: File; index: number; marked: boolean }
+    | { kind: 'reject'; file: File; index: number; trashed: boolean }
+    | { kind: 'unaccept'; file: File; index: number };
+
+function insertAt(files: File[], index: number, file: File) {
+    return [...files.slice(0, index), file, ...files.slice(index)];
 }
 
 export interface ImageRouteContextValue {
@@ -81,6 +91,10 @@ export function ImageRoute() {
     const [selectedTags, setSelectedTags] = React.useState<string[]>([]);
     const [deleteConfirmationOpen, setDeleteConfirmationOpen] = React.useState<boolean>(false);
     const [draggingFiles, setDraggingFiles] = React.useState(false);
+    const [history, setHistory] = React.useState<HistoryEntry[]>([]);
+    const undoingRef = React.useRef(false);
+    // an image to select once the lists have updated, so the index is right even with a tag filter
+    const [pendingSelect, setPendingSelect] = React.useState<{ listId: string; path: string } | null>(null);
 
     const fileTags = React.useMemo(() => {
         const tags = new Set(acceptedFiles.map((file) => file.tag));
@@ -137,12 +151,16 @@ export function ImageRoute() {
         }
         setSaveImageResult(result);
         setSaveDialogOpen(true);
+        // the saved images have been copied or moved already, taking back their acceptance would mislead
+        setHistory([]);
     }
 
     function acceptFile(index: number | null, tag?: string) {
         if (index === null) return;
 
         const file = unreviewedFiles[index];
+        const marked = markedPaths.includes(file.path);
+        setHistory((prev) => [...prev, { kind: 'accept', file: { ...file }, index, marked }]);
         setUnreviewedFiles((unreviewedFiles) => [
             ...unreviewedFiles.slice(0, index),
             ...unreviewedFiles.slice(index + 1),
@@ -158,6 +176,8 @@ export function ImageRoute() {
                 return;
             }
         }
+        const trashed = settings.deleteRemovedUnreviewedFiles;
+        setHistory((prev) => [...prev, { kind: 'reject', file: { ...unreviewedFiles[index] }, index, trashed }]);
         setUnreviewedFiles((unreviewedFiles) => [
             ...unreviewedFiles.slice(0, index),
             ...unreviewedFiles.slice(index + 1),
@@ -168,6 +188,7 @@ export function ImageRoute() {
         if (index === null) return;
 
         const file = acceptedFiles[index];
+        setHistory((prev) => [...prev, { kind: 'unaccept', file: { ...file }, index }]);
         setAcceptedFiles((acceptedFiles) => [...acceptedFiles.slice(0, index), ...acceptedFiles.slice(index + 1)]);
         setUnreviewedFiles((unreviewedFiles) => [...unreviewedFiles, file]);
     }
@@ -440,6 +461,74 @@ export function ImageRoute() {
         }
     }, [selectedIndex, fileListId, filesForId, select]);
 
+    React.useEffect(() => {
+        if (pendingSelect === null) return;
+        const index = filesForId(pendingSelect.listId).findIndex((file) => file.path === pendingSelect.path);
+        if (index !== -1) select(pendingSelect.listId, index);
+        setPendingSelect(null);
+    }, [pendingSelect, filesForId, select]);
+
+    // Takes back the newest decision. The image returns to its old position and becomes the current one.
+    async function undo() {
+        const entry = history[history.length - 1] as HistoryEntry | undefined;
+        if (entry === undefined || undoingRef.current) return;
+        setHistory((prev) => prev.slice(0, -1));
+
+        const { path } = entry.file;
+        const inList = (files: File[]) => files.some((file) => file.path === path);
+        const { unreviewedFiles, acceptedFiles } = latestRef.current;
+
+        if (entry.kind === 'accept') {
+            // gone from the accepted list in the meantime (taken back, removed, ...): nothing left to undo
+            if (!inList(acceptedFiles)) return;
+            setAcceptedFiles((files) => files.filter((file) => file.path !== path));
+            setUnreviewedFiles((files) => insertAt(files, entry.index, entry.file));
+            if (entry.marked) setMarkedPaths((prev) => (prev.includes(path) ? prev : [...prev, path]));
+            setPendingSelect({ listId: 'unreviewedFiles', path });
+        } else if (entry.kind === 'unaccept') {
+            const file = unreviewedFiles.find((file) => file.path === path);
+            if (file === undefined) return;
+            setUnreviewedFiles((files) => files.filter((file) => file.path !== path));
+            setAcceptedFiles((files) => insertAt(files, entry.index, file));
+            setPendingSelect({ listId: 'acceptedFiles', path });
+        } else {
+            // imported again in the meantime
+            if (inList(unreviewedFiles) || inList(acceptedFiles)) return;
+            if (entry.trashed) {
+                undoingRef.current = true;
+                try {
+                    const result = await api.restoreTrashedFiles([path]);
+                    if (!result.success) {
+                        await message(
+                            `${getBasename(path)} konnte nicht aus dem Papierkorb wiederhergestellt werden. ` +
+                                'Vielleicht wurde der Papierkorb geleert oder am ursprünglichen Ort liegt inzwischen eine andere Datei.',
+                            { title: 'Rückgängig nicht möglich', kind: 'error' },
+                        );
+                        return;
+                    }
+                } finally {
+                    undoingRef.current = false;
+                }
+            }
+            setUnreviewedFiles((files) => insertAt(files, entry.index, entry.file));
+            setPendingSelect({ listId: 'unreviewedFiles', path });
+        }
+    }
+
+    // Ctrl+Z, or Cmd+Z on macOS. useKey instead of useKeyPressEvent: macOS sends no keyup for Z while Cmd is held,
+    // so a second Cmd+Z would go unnoticed.
+    useKey(
+        (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z',
+        (e) => {
+            // text fields keep their own undo
+            if (e.target instanceof HTMLElement && e.target.closest('input, textarea, [role="dialog"]')) return;
+            e.preventDefault();
+            undo();
+        },
+        undefined,
+        [undo],
+    );
+
     function move(delta: number) {
         if (fileListId === null || selectedIndex === null) return;
         const arr = filesForId(fileListId);
@@ -475,8 +564,7 @@ export function ImageRoute() {
         (e) => {
             if (onComparePage || selectedIndex === null) return;
             if (fileListId === 'unreviewedFiles') {
-                tagFile('unreviewed', selectedIndex, e.key);
-                acceptFile(selectedIndex);
+                acceptFile(selectedIndex, e.key);
             } else if (fileListId === 'acceptedFiles') {
                 tagFile('accepted', filteredIndexToUnfiltered(selectedIndex), e.key);
             }
