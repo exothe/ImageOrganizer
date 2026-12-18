@@ -470,7 +470,8 @@ export function ImageRoute() {
         }
     });
     useKeyPressEvent(
-        (e) => TAG_KEY_PATTERN.test(e.key),
+        // shortcuts like ctrl + c must not tag (and accept) the image
+        (e) => TAG_KEY_PATTERN.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey,
         (e) => {
             if (onComparePage || selectedIndex === null) return;
             if (fileListId === 'unreviewedFiles') {
